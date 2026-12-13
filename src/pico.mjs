@@ -41,6 +41,7 @@ export function installXR(T, renderer, scene, base, opts) {
   const rig = new T.Group(), eye = new T.PerspectiveCamera(60,1,.045,base.far)
   eye.layers.mask = base.layers.mask
   rig.add(eye)
+  rig.renderOrder=10000
   const vector = () => new T.Vector3()
   const viewer = vector(), forward = vector(), point = vector(), origin = vector(), facing = vector()
   const rot = new T.Quaternion(), up = new T.Vector3(0,1,0)
@@ -87,6 +88,7 @@ export function installXR(T, renderer, scene, base, opts) {
       initPose = true
       state.turn = 0
       last = 0
+      hintUntil=0
       scene.add(rig)
       state.active = true
       entry.style.display = 'none'
@@ -108,7 +110,7 @@ export function installXR(T, renderer, scene, base, opts) {
     state.x = state.y = state.drive = state.steer = state.thrust = 0
     state.action = state.pressed = state.grip = false
     blocked = true
-    previous = menuKey = snap = click = false
+    state.primaryHeld = previous = menuKey = snap = click = false
     transient = null
     focus(null,0)
     away(null,0)
@@ -172,6 +174,7 @@ export function installXR(T, renderer, scene, base, opts) {
   }
   const seal = new T.Group(), panel = new T.Group()
   rig.add(seal,panel)
+  seal.renderOrder=panel.renderOrder=10000
   const body = mesh(new T.CylinderGeometry(.085,.097,.04,opts.sides ?? 8),dark,1)
   body.rotation.x=Math.PI/2
   pin(seal,body,0,0,0)
@@ -179,6 +182,16 @@ export function installXR(T, renderer, scene, base, opts) {
   pin(seal,rim,0,0,.024)
   const badge = label(256,256,.145,.145,3)
   pin(seal,badge.m,0,0,.027)
+  const guide = label(896,100,.70,.078,4)
+  pin(seal,guide.m,-.17,-.136,0)
+  const gc=guide.c
+  gc.fillStyle=dark
+  gc.beginPath();gc.roundRect(3,3,890,94,47);gc.fill()
+  gc.strokeStyle=ink;gc.lineWidth=4;gc.stroke()
+  gc.fillStyle=light;gc.font='600 40px system-ui,sans-serif';gc.textAlign='center'
+  gc.fillText(tr('掌心朝上或注视徽记 1 秒|Palm up or look at emblem for 1 s'),448,65,814)
+  guide.map.needsUpdate=true
+  let hintUntil=0
   const pad = label(1152,640,1.08,.60,1)
   pin(panel,pad.m,0,0,0)
   const cursor = label(192,192,.058,.058,9)
@@ -273,6 +286,7 @@ export function installXR(T, renderer, scene, base, opts) {
   function open(pose) {
     close()
     state.menu=true
+    hintUntil=-1
     place(panel,pose,0,0,-1.25)
     opts.release?.()
   }
@@ -285,8 +299,10 @@ export function installXR(T, renderer, scene, base, opts) {
     }
     viewer.copy(view.position)
     state.dt=last ? Math.min(.05,Math.max(0,(now-last)/1000)):0
-    if(now-last>250 || last>now) clearInput()
+    if(now-last>250 || last>now) { clearInput();opts.release?.() }
     last=now
+    if(!hintUntil)hintUntil=now+6500
+    guide.m.visible=now<hintUntil
     if(initPose) {
       origin.copy(viewer)
       place(seal,view,.36,-.30,-1.22)
@@ -322,6 +338,8 @@ export function installXR(T, renderer, scene, base, opts) {
       }
     }
     const down=left||right||trigger||click, edge=down&&!previous
+    const primaryEdge=(left||trigger)&&!state.primaryHeld
+    state.primaryHeld=left||trigger
     previous=down
     if(!down&&!grip&&!sx&&!sy)blocked=false
     const menuPress=menu&&!menuKey
@@ -379,7 +397,7 @@ export function installXR(T, renderer, scene, base, opts) {
     state.aim=Math.atan2(Math.sin(state.aim),Math.cos(state.aim))
     state.elevation=forward.y
     state.action=free&&(left||trigger||state.source==='select')
-    state.pressed=free&&edge&&(left||trigger||state.source==='select')
+    state.pressed=free&&(primaryEdge||state.source==='select')
     state.grip=free&&grip
     state.steer=free?sx:0
     state.thrust=free?(right?.65:sy):0
@@ -393,6 +411,7 @@ export function installXR(T, renderer, scene, base, opts) {
     return true
   }
   function draw() {
+    if(!state.active)return
     base.getWorldDirection(facing)
     const yaw=Math.atan2(-facing.x,-facing.z)+state.turn
     rot.setFromAxisAngle(up,yaw)
@@ -402,7 +421,24 @@ export function installXR(T, renderer, scene, base, opts) {
     if(renderer.getRenderTarget()!==xrTarget)renderer.setRenderTarget(xrTarget)
     renderer.xr.enabled=true
     renderer.autoClear=true
-    renderer.render(scene,eye)
+    if (!renderer.reversedDepthBuffer || !renderer.backend?.isWebGLBackend) {
+      renderer.render(scene,eye)
+      return
+    }
+    // WebXR supplies forward-Z projections. The WebGL fallback on the island,
+    // river and valley uses EXT_clip_control with reversed, zero-to-one depth.
+    // First let Three compute the stereo culling frustum from the original pair.
+    const xr=renderer.xr, auto=xr.cameraAutoUpdate
+    xr.updateCamera(eye)
+    for(const camera of xr.getCamera().cameras) {
+      const {near,far,projectionMatrix:projection}=camera
+      projection.elements[10]=near/(far-near)
+      projection.elements[14]=near*far/(far-near)
+      camera.projectionMatrixInverse.copy(projection).invert()
+    }
+    xr.cameraAutoUpdate=false
+    try { renderer.render(scene,eye) }
+    finally { xr.cameraAutoUpdate=auto }
   }
   return state
 }
