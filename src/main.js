@@ -13,6 +13,9 @@ const P = new URLSearchParams(location.search);
 async function boot() {
   const mode = P.get('mode') || 'interactive';
   const quality = getQuality(P.get('quality') || 'preview');
+  if (mode === 'interactive' && quality.name === 'preview' && /PicoBrowser|Quest|OculusBrowser/i.test(navigator.userAgent)) {
+    Object.assign(quality, { msaa: 0, shadowMapSize: 768, cascades: 2, shadowMaxFar: 350, density: .2, cloudSteps: 6, bloom: false });
+  }
   if (P.get('spp')) quality.spp = Number(P.get('spp'));
   const W = Number(P.get('w')) || (mode === 'interactive' ? Math.round(innerWidth * Math.min(devicePixelRatio, 1)) : 1672);
   const H = Number(P.get('h')) || (mode === 'interactive' ? Math.round(innerHeight * Math.min(devicePixelRatio, 1)) : 941);
@@ -109,6 +112,7 @@ async function startInteractive(engine, shotById) {
   const clock = new THREE.Clock();
   let animate = P.get('animate') === '1';
   const vr = lookout(THREE, engine.renderer, engine.scene, cam, {
+    resolution: .5,
     title: '爱琴山城|Athenaion', sides: 4, colors: ['#203849', '#d6b475', '#fff3da'],
     icon: 'M-38 -13 L0 -35 L38 -13 Z M-35 -6 H35 M-27 -4 V24 M-10 -4 V24 M10 -4 V24 M27 -4 V24 M-34 25 H34 M-39 33 H39',
   }, SHOTS.length, i => {
