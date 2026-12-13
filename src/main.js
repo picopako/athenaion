@@ -1,3 +1,4 @@
+import { lookout } from './pico.mjs';
 // Entry point.
 //   Interactive:  http://localhost:8080/?shot=3&quality=preview      (orbit with mouse; keys 1-9 jump to shots; P prints camera)
 //   Offline:      driven by tools/render.mjs (mode=still) which calls window.__renderShot(id)
@@ -107,8 +108,22 @@ async function startInteractive(engine, shotById) {
   });
   const clock = new THREE.Clock();
   let animate = P.get('animate') === '1';
-  const loop = () => {
-    requestAnimationFrame(loop);
+  const vr = lookout(THREE, engine.renderer, engine.scene, cam, {
+    title: '爱琴山城|Athenaion', sides: 4, colors: ['#203849', '#d6b475', '#fff3da'],
+    icon: 'M-38 -13 L0 -35 L38 -13 Z M-35 -6 H35 M-27 -4 V24 M-10 -4 V24 M10 -4 V24 M27 -4 V24 M-34 25 H34 M-39 33 H39',
+  }, SHOTS.length, i => {
+    engine.applyShot(SHOTS[i]);
+    syncTarget();
+    engine.lighting.refreshCSM();
+    moving = true;
+  }, 4);
+  const loop = (now, frame) => {
+    if (vr.active) {
+      if (!vr.begin(now, frame)) return;
+      engine.setTime(engine.time + vr.dt);
+      vr.draw();
+      return;
+    }
     if (animate) { engine.setTime(engine.time + clock.getDelta()); moving = true; }
     if (moving) engine.lighting.refreshCSM();
     engine.renderInteractive(moving);
@@ -119,7 +134,7 @@ async function startInteractive(engine, shotById) {
       `calls ${engine.renderer.info.render.calls}  tris ${(engine.renderer.info.render.triangles / 1e6).toFixed(2)}M\n` +
       `keys: 1-9 shots · P copy camera · ?animate=1 for motion`;
   };
-  loop();
+  engine.renderer.setAnimationLoop(loop);
 }
 
 boot().catch((e) => {
